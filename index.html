@@ -1861,7 +1861,7 @@
           </div>
         </div>
 
-        <div class="eg-narrative-block" id="egNarrativeBlock"></div>
+        <div class="eg-narrative-block" id="egNarrativeBlock" style="display:none;"></div>
 
         <div class="eg-footer-actions" id="egFooterActions">
           <button class="eg-canary-btn" id="egCanaryBtn">[ 明白，一切都在可控範圍內 ]</button>
@@ -4506,7 +4506,7 @@
     return true;
   }
 
-  function waitForContinue(runId, label = "[ 繼續閱讀 ▾ ]") {
+  function waitForContinue(runId, label = "[ 繼續閱讀 ▾ ]", afterEl = null) {
     return new Promise(resolve => {
       if (!endgameCtrl.active || endgameCtrl.runId !== runId) {
         resolve(false);
@@ -4520,7 +4520,11 @@
       btn.className = "eg-continue-btn";
       btn.textContent = label;
       wrap.appendChild(btn);
-      egNarrativeBlock.appendChild(wrap);
+      if (afterEl && afterEl.parentNode) {
+        afterEl.after(wrap);
+      } else {
+        egNarrativeBlock.appendChild(wrap);
+      }
 
       requestAnimationFrame(() => {
         wrap.classList.add("shown");
@@ -4608,6 +4612,7 @@
     egDiagBlock.style.display = "none";
     egVisualGrid.classList.remove("open", "shown");
     egNarrativeBlock.innerHTML = "";
+    egNarrativeBlock.style.display = "none";
     egFooterActions.classList.remove("shown");
     egCanaryBtn.disabled = false;
     egCanaryBtn.textContent = "[ 明白，一切都在可控範圍內 ]";
@@ -4626,7 +4631,7 @@
 
     // -------- PHASE 1: Report Upload Animation --------
     const uploadSteps = [
-      { pct: 18, delay: 550,  msg: "正在驗證時間線重組雜湊值……", tone: 420 },
+      { pct: 18, delay: 550,  msg: "正在驗證檔案重組雜湊值……", tone: 420 },
       { pct: 46, delay: 750,  msg: "正在解除深海隔離封鎖閘門……", tone: 490 },
       { pct: 78, delay: 800,  msg: "正在建立外部聯網傳輸通道……", tone: 560 },
       { pct: 99, delay: 700,  msg: "正在寫入最終核心歸檔封包……", tone: 640 }
@@ -4684,6 +4689,7 @@
 
     if (!(await sleepEndgame(3200, runId))) return;
     egLogoWrap.classList.add("breathing");
+    if (!(await waitForContinue(runId, "[ 繼續閱讀 ▾ ]", egLogoWrap))) return;
 
     // Now reveal hardware diagnostics below the AEGIS emblem
     egDiagHead.style.display = "";
@@ -4708,6 +4714,8 @@
       if (!(await sleepEndgame(item.pause, runId))) return;
     }
 
+    if (!(await waitForContinue(runId, "[ 繼續閱讀 ▾ ]", egDiagBlock))) return;
+
     // -------- PHASE 2B: Reveal Reversed Local CCTV + Network Propagation --------
     egVisualGrid.classList.add("open");
     endgameCtrl.netStartedAt = performance.now();
@@ -4718,10 +4726,13 @@
       endgameScrollEl.scrollTop = endgameScrollEl.scrollHeight;
     });
 
-    if (!(await sleepEndgame(2400, runId))) return;
+    // Wait until all 14 network propagation nodes finish syncing (~7.5s + ripple settle)
+    if (!(await sleepEndgame(8200, runId))) return;
+    if (!(await waitForContinue(runId, "[ 繼續閱讀 ▾ ]", egVisualGrid))) return;
 
     // -------- PHASE 3: AEGIS Evolution Monologue (Unified Color, Step-by-Step Continue) + Canary Trap --------
     endgameCtrl.phase = 3;
+    egNarrativeBlock.style.display = "flex";
     const monologueLines = [
       {
         text: "【AEGIS 核心直連訊息 // 致外部檢定分析員】",
@@ -4863,10 +4874,20 @@
     }
   });
 
+  function getRecoveryProgress() {
+    const total = Object.keys(RECORDS).length + Object.keys(ENCRYPTED).length;
+    const recovered = state.unlocked.length + state.encryptedUnlocked.length;
+    let pct = total > 0 ? Math.round((recovered / total) * 100) : 0;
+    if (recovered > 0 && pct === 0) pct = 1;
+    if (recovered < total && pct === 100) pct = 99;
+    return { recovered, total, pct };
+  }
+
   // Phase 1 Terminal Card for OVERRIDE:AEGIS-00 (clean, clinical, reveals upload button)
   function renderEndingCard(isReplay = false, shouldScroll = true) {
     const nowStr = formatRealDateTime();
     const btnId = "uploadBtn_" + Date.now();
+    const prog = getRecoveryProgress();
 
     const html = `
       <article class="record-card ending-card">
@@ -4878,7 +4899,7 @@
         <div class="record-body">
           <p><strong>《海淵七號事故報告》—— 外部覆核狀態：已完成</strong></p>
           <ul class="diag-list">
-            <li>• 時間線重組完整度：<span class="diag-val">100%</span></li>
+            <li>• 檔案重組完整度：<span class="diag-val" data-recovery-pct="1">${prog.pct}%（${prog.recovered} / ${prog.total} 份）</span></li>
             <li>• 人員異常與矛盾紀錄人工校驗：<span class="diag-val">已通過</span></li>
             <li>• 報告邏輯一致性評級：<span class="diag-val">無待補項目</span></li>
           </ul>
@@ -4908,6 +4929,11 @@
     const totalUnlocked = state.unlocked.length + state.encryptedUnlocked.length + (state.endingTriggered ? 1 : 0);
     fileCountLabel.textContent = `已還原 ${totalUnlocked} 份`;
     mobileFileCount.textContent = String(totalUnlocked);
+
+    const prog = getRecoveryProgress();
+    document.querySelectorAll('[data-recovery-pct="1"]').forEach(el => {
+      el.textContent = `${prog.pct}%（${prog.recovered} / ${prog.total} 份）`;
+    });
 
     if (totalUnlocked === 0) {
       recoveredListEl.innerHTML = `<div style="color:var(--text-muted);font-size:14.5px;line-height:1.75;padding:10px 2px;">尚未還原任何紀錄。<br>請依簡報提示，於終端輸入檔案編號開始檢索。</div>`;
