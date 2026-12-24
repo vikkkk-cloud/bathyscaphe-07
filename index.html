@@ -64,7 +64,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    cursor: pointer;
+    cursor: default;
     user-select: none;
     overflow: hidden;
     transition: opacity 0.7s ease, visibility 0.7s ease;
@@ -192,13 +192,14 @@
     background: rgba(108, 212, 195, 0.06);
     padding: 13px 28px;
     border-radius: 3px;
+    cursor: pointer;
     box-shadow: 0 0 22px rgba(108, 212, 195, 0.12);
     animation: ctaBreath 2.8s infinite ease-in-out;
     transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
   }
 
-  .front-page:hover .front-cta {
-    background: rgba(108, 212, 195, 0.14);
+  .front-cta:hover {
+    background: rgba(108, 212, 195, 0.16);
     border-color: var(--accent);
     transform: translateY(-1px);
   }
@@ -1784,9 +1785,9 @@
 </head>
 <body>
 <!-- Minimalist Animated Front Page -->
-<section class="front-page" id="frontPage" role="button" tabindex="0" aria-label="點擊進入海淵七號黑盒終端">
+<section class="front-page" id="frontPage" aria-label="海淵七號黑盒終端初始畫面">
   <canvas class="front-canvas" id="frontCanvas"></canvas>
-  <button type="button" class="front-bgm-btn prompting" id="frontBgmBtn" title="切換初始畫面深沉弦樂">♫ 點擊啟用背景弦樂</button>
+  <button type="button" class="front-bgm-btn" id="frontBgmBtn" title="切換初始畫面深海弦樂">♫ 深海弦樂: ON</button>
   <div class="front-content">
     <div class="front-telemetry">PACIFIC TRENCH // DEPTH 3,200M // RECOVERY TERMINAL</div>
     <div class="front-emblem" aria-hidden="true">
@@ -1796,7 +1797,7 @@
     <div class="front-sub">BATHYSCAPHE-07</div>
     <div class="front-line"></div>
     <div class="front-desc">上浮應急黑盒已接駁・檢定連線待機中</div>
-    <div class="front-cta">[ 點擊任意處進入黑盒終端 ]</div>
+    <button type="button" class="front-cta" id="frontEnterBtn">[ 進入黑盒終端 ]</button>
   </div>
   <div class="front-foot">ARCHIVE STATUS: PARTIALLY RECOVERED // READ-ONLY INSPECTION</div>
 </section>
@@ -1996,6 +1997,7 @@
   const frontPageEl = document.getElementById("frontPage");
   const frontCanvas = document.getElementById("frontCanvas");
   const frontBgmBtn = document.getElementById("frontBgmBtn");
+  const frontEnterBtn = document.getElementById("frontEnterBtn");
   const outputEl = document.getElementById("output");
   const cmdForm = document.getElementById("cmdForm");
   const cmdInput = document.getElementById("cmdInput");
@@ -2148,9 +2150,14 @@
     }, 720);
   }
 
-  frontPageEl.addEventListener("click", enterGame);
-  frontPageEl.addEventListener("keydown", e => {
-    if (e.key === "Enter" || e.key === " ") {
+  if (frontEnterBtn) {
+    frontEnterBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      enterGame();
+    });
+  }
+  window.addEventListener("keydown", e => {
+    if (!state.entered && e.key === "Enter") {
       e.preventDefault();
       enterGame();
     }
@@ -2265,25 +2272,25 @@
     playing: false,
     mode: null, // "front" | "endgame"
     userMuted: false,
+    pendingVol: 0.32,
+    startedPlayback: false,
     timer: null,
     masterGain: null,
     activeOscs: new Set(),
-    chordIdx: 0
+    chordIdx: 0,
+    chordsFn: null,
+    stateListenerAttached: false
   };
 
   function updateFrontBgmButton() {
     if (!frontBgmBtn) return;
     if (!state.soundOn || frontBgm.userMuted) {
-      frontBgmBtn.textContent = "♫ 背景弦樂: OFF";
+      frontBgmBtn.textContent = "♫ 深海弦樂: OFF";
       frontBgmBtn.classList.remove("prompting");
       frontBgmBtn.classList.add("muted");
-    } else if (frontBgm.playing && frontBgm.mode === "front" && audioCtx && audioCtx.state === "running") {
+    } else {
       frontBgmBtn.textContent = "♫ 深海弦樂: ON";
       frontBgmBtn.classList.remove("prompting", "muted");
-    } else {
-      frontBgmBtn.textContent = "♫ 點擊啟用深海弦樂";
-      frontBgmBtn.classList.remove("muted");
-      frontBgmBtn.classList.add("prompting");
     }
   }
 
@@ -2293,7 +2300,9 @@
       frontBgm.timer = null;
     }
     frontBgm.playing = false;
+    frontBgm.startedPlayback = false;
     frontBgm.mode = null;
+    frontBgm.chordsFn = null;
     if (frontBgm.masterGain && audioCtx) {
       try {
         const mg = frontBgm.masterGain;
@@ -2320,6 +2329,29 @@
     stopStringsBgm(fadeSec);
   }
 
+  function beginStringsLoopIfRunning() {
+    if (!frontBgm.playing || frontBgm.startedPlayback || !audioCtx || !frontBgm.masterGain || !frontBgm.chordsFn) return;
+    if (audioCtx.state !== "running") return;
+    if (frontBgm.mode === "front" && (state.entered || frontBgm.userMuted)) return;
+    if (frontBgm.mode === "endgame" && !endgameCtrl.active) return;
+
+    frontBgm.startedPlayback = true;
+    const now = audioCtx.currentTime;
+    frontBgm.masterGain.gain.cancelScheduledValues(now);
+    frontBgm.masterGain.gain.setValueAtTime(0.0001, now);
+    frontBgm.masterGain.gain.exponentialRampToValueAtTime(frontBgm.pendingVol, now + 2.4);
+
+    frontBgm.chordIdx = 0;
+    frontBgm.chordsFn(frontBgm.chordIdx++);
+    frontBgm.timer = setInterval(() => {
+      if (!frontBgm.playing || !frontBgm.startedPlayback || !audioCtx || audioCtx.state !== "running") return;
+      if (frontBgm.mode === "front" && state.entered) return;
+      if (frontBgm.mode === "endgame" && !endgameCtrl.active) return;
+      if (frontBgm.chordsFn) frontBgm.chordsFn(frontBgm.chordIdx++);
+    }, 7200);
+    updateFrontBgmButton();
+  }
+
   function startStringsBgm(mode = "front", targetVol = 0.32) {
     if (!state.soundOn) {
       updateFrontBgmButton();
@@ -2337,7 +2369,22 @@
     const out = getAudioOut();
     if (!ctx || !out) return;
 
+    if (!frontBgm.stateListenerAttached) {
+      frontBgm.stateListenerAttached = true;
+      ctx.addEventListener("statechange", () => {
+        if (ctx.state === "running") {
+          beginStringsLoopIfRunning();
+        }
+        updateFrontBgmButton();
+      });
+    }
+
     if (frontBgm.playing && frontBgm.mode === mode) {
+      if (ctx.state === "suspended") {
+        ctx.resume().then(() => beginStringsLoopIfRunning()).catch(() => {});
+      } else {
+        beginStringsLoopIfRunning();
+      }
       updateFrontBgmButton();
       return;
     }
@@ -2349,7 +2396,6 @@
       const now = ctx.currentTime;
       const bgmMaster = ctx.createGain();
       bgmMaster.gain.setValueAtTime(0.0001, now);
-      bgmMaster.gain.exponentialRampToValueAtTime(targetVol, now + 2.8);
 
       // Warm dark orchestral hall filter + gentle feedback echo tail
       const warmLP = ctx.createBiquadFilter();
@@ -2375,7 +2421,9 @@
 
       frontBgm.masterGain = bgmMaster;
       frontBgm.playing = true;
+      frontBgm.startedPlayback = false;
       frontBgm.mode = mode;
+      frontBgm.pendingVol = targetVol;
 
       // Dark abyssal cello/contrabass/viola progression (Dm(add9) -> Bbmaj7 -> Gm9 -> A(b9)sus4)
       const chords = [
@@ -2386,7 +2434,7 @@
       ];
 
       function triggerChord(idx) {
-        if (!frontBgm.playing || !frontBgm.masterGain) return;
+        if (!frontBgm.playing || !frontBgm.masterGain || ctx.state !== "running") return;
         if (frontBgm.mode === "front" && state.entered) return;
         if (frontBgm.mode === "endgame" && !endgameCtrl.active) return;
 
@@ -2470,19 +2518,14 @@
         });
       }
 
-      frontBgm.chordIdx = 0;
-      triggerChord(frontBgm.chordIdx++);
-      frontBgm.timer = setInterval(() => {
-        if (!frontBgm.playing) return;
-        if (frontBgm.mode === "front" && state.entered) return;
-        if (frontBgm.mode === "endgame" && !endgameCtrl.active) return;
-        triggerChord(frontBgm.chordIdx++);
-      }, 7200);
+      frontBgm.chordsFn = triggerChord;
 
-      if (mode === "front") {
-        ctx.resume().then(() => updateFrontBgmButton()).catch(() => updateFrontBgmButton());
-        setTimeout(updateFrontBgmButton, 180);
+      if (ctx.state === "running") {
+        beginStringsLoopIfRunning();
+      } else {
+        ctx.resume().then(() => beginStringsLoopIfRunning()).catch(() => {});
       }
+      updateFrontBgmButton();
     } catch (e) {}
   }
 
@@ -2490,10 +2533,32 @@
     startStringsBgm("front", 0.32);
   }
 
+  // Unlock front-page BGM automatically on first user gesture if browser autoplay policy held AudioContext suspended
+  function unlockFrontBgmOnGesture(e) {
+    if (state.entered || !state.soundOn || frontBgm.userMuted) return;
+    if (e && e.target && e.target.closest && e.target.closest("#frontEnterBtn, #frontBgmBtn")) return;
+    if (!frontBgm.playing) {
+      startFrontStrings();
+    } else if (audioCtx && audioCtx.state !== "running") {
+      audioCtx.resume().then(() => beginStringsLoopIfRunning()).catch(() => {});
+    } else if (!frontBgm.startedPlayback) {
+      beginStringsLoopIfRunning();
+    }
+  }
+
+  document.addEventListener("pointerdown", unlockFrontBgmOnGesture, { capture: true, passive: true });
+  document.addEventListener("touchstart", unlockFrontBgmOnGesture, { capture: true, passive: true });
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Enter") unlockFrontBgmOnGesture(e);
+  }, { capture: true });
+  window.addEventListener("pageshow", () => {
+    if (!state.entered && state.soundOn && !frontBgm.userMuted) startFrontStrings();
+  });
+
   if (frontBgmBtn) {
     frontBgmBtn.addEventListener("click", e => {
       e.stopPropagation();
-      if (!state.soundOn) {
+      if (!state.soundOn || frontBgm.userMuted) {
         state.soundOn = true;
         frontBgm.userMuted = false;
         saveState();
@@ -2501,16 +2566,16 @@
         startFrontStrings();
         return;
       }
-      if (frontBgm.playing && frontBgm.mode === "front" && audioCtx && audioCtx.state === "running") {
-        frontBgm.userMuted = true;
-        stopFrontStrings(0.5);
-      } else {
-        frontBgm.userMuted = false;
+      // If ON by default but browser autoplay held AudioContext suspended, clicking unlocks instead of muting
+      if (!audioCtx || audioCtx.state !== "running" || !frontBgm.startedPlayback) {
         startFrontStrings();
         if (audioCtx && audioCtx.state === "suspended") {
-          audioCtx.resume().then(() => updateFrontBgmButton()).catch(() => {});
+          audioCtx.resume().then(() => beginStringsLoopIfRunning()).catch(() => {});
         }
+        return;
       }
+      frontBgm.userMuted = true;
+      stopFrontStrings(0.5);
     });
   }
 
