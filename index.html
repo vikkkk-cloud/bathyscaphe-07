@@ -628,6 +628,93 @@
     line-height: 1.65;
   }
 
+  .record-note.rec-note-hidden,
+  .rec-chunk-hidden {
+    display: none;
+  }
+
+  .rec-reveal-in {
+    animation: recRevealFade 0.32s ease-out;
+  }
+
+  @keyframes recRevealFade {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .rec-pager-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding-top: 13px;
+    border-top: 1px dashed rgba(42, 81, 102, 0.52);
+  }
+
+  .rec-continue-btn {
+    background: rgba(108, 212, 195, 0.08);
+    border: 1px solid rgba(108, 212, 195, 0.5);
+    color: var(--accent);
+    font-family: var(--mono);
+    font-size: 14px;
+    letter-spacing: 0.1em;
+    padding: 7px 17px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+
+  .rec-continue-btn:hover {
+    background: rgba(108, 212, 195, 0.18);
+    border-color: var(--accent);
+    color: #eef9f7;
+  }
+
+  .record-card.cctv .rec-continue-btn {
+    background: rgba(88, 166, 216, 0.09);
+    border-color: rgba(88, 166, 216, 0.52);
+    color: #7cc5f0;
+  }
+
+  .record-card.cctv .rec-continue-btn:hover {
+    background: rgba(88, 166, 216, 0.2);
+    border-color: var(--blue-bio);
+    color: #eaf6fd;
+  }
+
+  .record-card.encrypted .rec-continue-btn {
+    background: rgba(214, 169, 92, 0.09);
+    border-color: rgba(214, 169, 92, 0.52);
+    color: #ebd096;
+  }
+
+  .record-card.encrypted .rec-continue-btn:hover {
+    background: rgba(214, 169, 92, 0.2);
+    border-color: var(--amber);
+    color: #fbf0d9;
+  }
+
+  .rec-expand-all-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    padding: 6px 10px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .rec-expand-all-btn:hover {
+    color: var(--text-dim);
+    border-color: var(--border);
+    background: rgba(255, 255, 255, 0.03);
+  }
+
   /* Responsive Grids for LIST and MAP */
   .info-card {
     background: var(--bg-panel);
@@ -893,6 +980,7 @@
     font-family: var(--mono);
     font-size: 17.5px;
     letter-spacing: 0.04em;
+    text-transform: uppercase;
     min-width: 0;
   }
 
@@ -901,6 +989,7 @@
     font-family: var(--sans);
     font-size: 16px;
     letter-spacing: 0;
+    text-transform: none;
   }
 
   .submit-btn {
@@ -1026,7 +1115,37 @@
     white-space: nowrap;
   }
 
+  .file-item.cctv {
+    border-left: 2px solid rgba(88, 166, 216, 0.55);
+  }
+
   .file-item.cctv .file-item-id { color: var(--blue-bio); }
+
+  .file-item.voice {
+    position: relative;
+    margin-left: 18px;
+    width: calc(100% - 18px);
+    border-left: 2px solid rgba(108, 212, 195, 0.4);
+    background: rgba(12, 23, 31, 0.72);
+  }
+
+  .file-item.voice::before {
+    content: "";
+    position: absolute;
+    left: -12px;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    border-left: 1px solid rgba(90, 119, 133, 0.5);
+    border-bottom: 1px solid rgba(90, 119, 133, 0.5);
+    transform: translateY(-75%);
+    pointer-events: none;
+  }
+
+  .file-item.encrypted {
+    border-left: 2px solid rgba(214, 169, 92, 0.55);
+  }
+
   .file-item.encrypted .file-item-id { color: var(--amber); }
 
   .file-item-desc {
@@ -3705,6 +3824,71 @@
       if (RECORDS[cid]) renderCctvStill(cv, cid, RECORDS[cid]);
     });
 
+    wrap.querySelectorAll(".record-card[data-total-chunks]").forEach(card => {
+      const pagerBar = card.querySelector("[data-rec-pager]");
+      const nextBtn = card.querySelector("[data-rec-next]");
+      const allBtn = card.querySelector("[data-rec-all]");
+      const noteEl = card.querySelector(".record-note");
+      if (!pagerBar || !nextBtn) return;
+
+      const totalChunks = parseInt(card.dataset.totalChunks, 10) || 1;
+      let shownChunks = 1;
+
+      function nudgeScrollTo(targetEl) {
+        if (!targetEl) return;
+        requestAnimationFrame(() => {
+          const outRect = outputEl.getBoundingClientRect();
+          const elRect = targetEl.getBoundingClientRect();
+          if (elRect.bottom > outRect.bottom - 18) {
+            const delta = elRect.bottom - outRect.bottom + 36;
+            outputEl.scrollTo({
+              top: outputEl.scrollTop + delta,
+              behavior: "smooth"
+            });
+          }
+        });
+      }
+
+      function finishCard() {
+        pagerBar.remove();
+        if (noteEl) {
+          noteEl.classList.remove("rec-note-hidden");
+          noteEl.classList.add("rec-reveal-in");
+          nudgeScrollTo(noteEl);
+        }
+      }
+
+      nextBtn.addEventListener("click", () => {
+        sfxClick();
+        const chunkIdx = shownChunks;
+        const targets = card.querySelectorAll(`[data-chunk="${chunkIdx}"]`);
+        targets.forEach(el => {
+          el.classList.remove("rec-chunk-hidden");
+          el.classList.add("rec-reveal-in");
+        });
+        shownChunks++;
+        card.dataset.shownChunks = String(shownChunks);
+        if (shownChunks >= totalChunks) {
+          finishCard();
+        } else {
+          nudgeScrollTo(pagerBar);
+        }
+      });
+
+      if (allBtn) {
+        allBtn.addEventListener("click", () => {
+          sfxClick();
+          card.querySelectorAll(".rec-chunk-hidden").forEach(el => {
+            el.classList.remove("rec-chunk-hidden");
+            el.classList.add("rec-reveal-in");
+          });
+          shownChunks = totalChunks;
+          card.dataset.shownChunks = String(totalChunks);
+          finishCard();
+        });
+      }
+    });
+
     if (shouldScroll) {
       scrollToEntryStart(wrap, true);
     }
@@ -3734,27 +3918,83 @@
     appendEntry(buildBriefingHtml(), echoCmd, "INTRO_BRIEFING", shouldScroll);
   }
 
-  function buildRecordCardHtml(id, rec, isEncrypted = false) {
-    const cls = isEncrypted ? "encrypted" : rec.kind;
-    let bodyHtml = "";
-    for (const block of rec.body) {
-      if (block.t === "scene") {
-        bodyHtml += `<p class="scene-line">${highlightTokens(block.s)}</p>`;
-      } else if (block.t === "say") {
-        bodyHtml += `<p><span class="speaker">${escapeHtml(block.who)}</span>${highlightTokens(block.s)}</p>`;
-      } else if (block.t === "sys") {
-        bodyHtml += `<div class="sys-block">${highlightTokens(block.s)}</div>`;
-      } else {
-        bodyHtml += `<p>${highlightTokens(block.s)}</p>`;
-      }
+  function computeRecordChunks(body) {
+    const n = body.length;
+    let totalChars = 0;
+    for (const b of body) totalChars += (b.s || "").length;
+    if ((n < 5 && totalChars < 400) || n < 3) {
+      return [Array.from({ length: n }, (_, idx) => idx)];
     }
+    const chunks = [];
+    let i = 0;
+    while (i < n) {
+      const rem = n - i;
+      if (rem <= 2) {
+        chunks.push(Array.from({ length: rem }, (_, k) => i + k));
+        break;
+      }
+      const c2 = (body[i].s || "").length + (body[i + 1].s || "").length;
+      if (rem === 3) {
+        if (c2 + (body[i + 2].s || "").length <= 360) {
+          chunks.push([i, i + 1, i + 2]);
+        } else {
+          chunks.push([i, i + 1]);
+          chunks.push([i + 2]);
+        }
+        break;
+      }
+      const take = (c2 < 180 && rem >= 5) ? 3 : 2;
+      chunks.push(Array.from({ length: take }, (_, k) => i + k));
+      i += take;
+    }
+    return chunks;
+  }
+
+  function buildRecordCardHtml(id, rec, isEncrypted = false, paginate = false) {
+    const cls = isEncrypted ? "encrypted" : rec.kind;
+    const chunks = paginate ? computeRecordChunks(rec.body) : [rec.body.map((_, idx) => idx)];
+    const usePager = chunks.length > 1;
+    const blockToChunk = new Array(rec.body.length).fill(0);
+    if (usePager) {
+      chunks.forEach((idxs, cIdx) => {
+        for (const bi of idxs) blockToChunk[bi] = cIdx;
+      });
+    }
+
+    let bodyHtml = "";
+    rec.body.forEach((block, bi) => {
+      const cIdx = blockToChunk[bi];
+      const hiddenCls = (usePager && cIdx > 0) ? " rec-chunk-hidden" : "";
+      const chunkAttr = usePager ? ` data-chunk="${cIdx}"` : "";
+      if (block.t === "scene") {
+        bodyHtml += `<p class="scene-line${hiddenCls}"${chunkAttr}>${highlightTokens(block.s)}</p>`;
+      } else if (block.t === "say") {
+        bodyHtml += `<p class="${hiddenCls.trim()}"${chunkAttr}><span class="speaker">${escapeHtml(block.who)}</span>${highlightTokens(block.s)}</p>`;
+      } else if (block.t === "sys") {
+        bodyHtml += `<div class="sys-block${hiddenCls}"${chunkAttr}>${highlightTokens(block.s)}</div>`;
+      } else {
+        bodyHtml += `<p class="${hiddenCls.trim()}"${chunkAttr}>${highlightTokens(block.s)}</p>`;
+      }
+    });
+
+    if (usePager) {
+      bodyHtml += `
+        <div class="rec-pager-bar" data-rec-pager="1">
+          <button type="button" class="rec-continue-btn" data-rec-next="1">[ 繼續閱讀 ▾ ]</button>
+          <button type="button" class="rec-expand-all-btn" data-rec-all="1">[ 展開全文 ]</button>
+        </div>
+      `;
+    }
+
     const cctvFrameHtml = (!isEncrypted && rec.kind === "cctv")
       ? `<div class="cctv-frame-wrap"><div class="cctv-bezel"><canvas class="cctv-still" data-cctv-id="${escapeHtml(id)}" aria-label="${escapeHtml(id)} 監控定格畫面"></canvas></div></div>`
       : "";
-    const noteHtml = rec.note ? `<div class="record-note">${highlightTokens(rec.note)}</div>` : "";
+    const noteHiddenCls = usePager ? " rec-note-hidden" : "";
+    const noteHtml = rec.note ? `<div class="record-note${noteHiddenCls}">${highlightTokens(rec.note)}</div>` : "";
     const timeLabel = isEncrypted ? "" : `｜時段 ${rec.time}`;
+    const cardAttrs = usePager ? ` data-total-chunks="${chunks.length}" data-shown-chunks="1"` : "";
     return `
-      <article class="record-card ${cls}">
+      <article class="record-card ${cls}"${cardAttrs}>
         <div class="record-head">
           <span class="record-id">${escapeHtml(id)}</span>
           <span class="record-title">${escapeHtml(rec.title)}</span>
@@ -5128,7 +5368,13 @@
         <div class="day-group-head"><span>DAY ${day} (D${day})</span><span>${items.length}</span></div>
         <div class="file-list">`;
       for (const { id, rec } of items) {
-        const shortLabel = rec.title.split("｜")[0];
+        let shortLabel = rec.title.split("｜")[0]
+          .replace(/（[^）]*）/g, "")
+          .replace(/\([^()]*\)/g, "")
+          .trim();
+        if (rec.kind === "voice") {
+          shortLabel = shortLabel.split(/\s+/)[0];
+        }
         html += `
           <button class="file-item ${rec.kind}" data-open="${escapeHtml(id)}">
             <span class="file-item-id">${escapeHtml(id)}</span>
@@ -5146,14 +5392,12 @@
         html += `
           <button class="file-item encrypted" data-open="${escapeHtml(eid)}">
             <span class="file-item-id">${escapeHtml(eid)}</span>
-            <span class="file-item-desc">已解密檔案</span>
           </button>`;
       }
       if (state.endingTriggered) {
         html += `
           <button class="file-item cctv" data-open="OVERRIDE:AEGIS-00">
             <span class="file-item-id">OVERRIDE:AEGIS-00</span>
-            <span class="file-item-desc">核心歸檔確認</span>
           </button>`;
       }
       html += `</div></div>`;
@@ -5251,26 +5495,28 @@
 
     if (ENCRYPTED[cmd]) {
       sfxDecrypt();
-      if (!state.encryptedUnlocked.includes(cmd)) {
+      const isFirstRead = !state.encryptedUnlocked.includes(cmd);
+      if (isFirstRead) {
         state.encryptedUnlocked.push(cmd);
         saveState();
         updateStatusBar();
         renderSidebar();
       }
-      appendEntry(buildRecordCardHtml(cmd, ENCRYPTED[cmd], true), cmd, cmd);
+      appendEntry(buildRecordCardHtml(cmd, ENCRYPTED[cmd], true, isFirstRead), cmd, cmd);
       return;
     }
 
     if (RECORDS[cmd]) {
       const rec = RECORDS[cmd];
       if (rec.kind === "cctv") sfxCctv(); else sfxVoice();
-      if (!state.unlocked.includes(cmd)) {
+      const isFirstRead = !state.unlocked.includes(cmd);
+      if (isFirstRead) {
         state.unlocked.push(cmd);
         saveState();
         updateStatusBar();
         renderSidebar();
       }
-      appendEntry(buildRecordCardHtml(cmd, rec, false), cmd, cmd);
+      appendEntry(buildRecordCardHtml(cmd, rec, false, isFirstRead), cmd, cmd);
       return;
     }
 
@@ -5312,6 +5558,24 @@
     document.getElementById("panelFiles").classList.toggle("active", tab === "files");
     document.getElementById("panelNotes").classList.toggle("active", tab === "notes");
   }
+
+  function enforceUppercaseInput() {
+    const upper = cmdInput.value.toUpperCase();
+    if (cmdInput.value !== upper) {
+      const start = cmdInput.selectionStart;
+      const end = cmdInput.selectionEnd;
+      cmdInput.value = upper;
+      if (start !== null && end !== null) {
+        try { cmdInput.setSelectionRange(start, end); } catch (err) {}
+      }
+    }
+  }
+
+  cmdInput.addEventListener("input", e => {
+    if (!e.isComposing) enforceUppercaseInput();
+  });
+
+  cmdInput.addEventListener("compositionend", enforceUppercaseInput);
 
   cmdForm.addEventListener("submit", e => {
     e.preventDefault();
